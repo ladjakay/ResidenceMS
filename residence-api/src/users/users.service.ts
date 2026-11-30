@@ -49,6 +49,7 @@ export class UsersService {
         lastName: true,
         email: true,
         isActive: true,
+        mustChangePassword: true,
         createdAt: true,
         role: { select: { name: true } },
         userPermissions: {
@@ -64,6 +65,7 @@ export class UsersService {
       lastName: u.lastName,
       email: u.email,
       isActive: u.isActive,
+      mustChangePassword: u.mustChangePassword,
       role: u.role?.name,
       permissions: u.userPermissions.map((p) => p.permission.code),
       createdAt: u.createdAt,
@@ -82,6 +84,7 @@ export class UsersService {
         lastName: true,
         email: true,
         isActive: true,
+        mustChangePassword: true,
         createdAt: true,
         role: { select: { name: true } },
         userPermissions: {
@@ -100,6 +103,7 @@ export class UsersService {
       lastName: user.lastName,
       email: user.email,
       isActive: user.isActive,
+      mustChangePassword: user.mustChangePassword,
       role: user.role?.name,
       permissions: user.userPermissions.map((p) => p.permission.code),
       createdAt: user.createdAt,
@@ -134,6 +138,7 @@ export class UsersService {
           email: dto.email.toLowerCase(),
           password: hashedPassword,
           roleId: roleObj.id,
+          mustChangePassword: true, // Forcé à true lors de la création
         },
       });
 
@@ -162,6 +167,7 @@ export class UsersService {
           email: newUser.email,
           firstName: newUser.firstName,
           lastName: newUser.lastName,
+          mustChangePassword: newUser.mustChangePassword,
         },
         role: roleObj.name,
         permissions: assignedPermissionCodes,
@@ -178,6 +184,7 @@ export class UsersService {
         lastName: result.user.lastName,
         role: result.role,
         permissions: result.permissions,
+        mustChangePassword: true,
       },
       auditCtx,
     );

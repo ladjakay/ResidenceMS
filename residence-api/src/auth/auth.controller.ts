@@ -1,9 +1,10 @@
 // src/auth/auth.controller.ts
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import type { AuditActorContext } from '../bookings/bookings.service';
 
@@ -45,6 +46,20 @@ export class AuthController {
   @Throttle({ auth: { limit: 5, ttl: 60_000 } })
   login(@Body() loginDto: LoginDto, @Req() req: AuthenticatedRequest) {
     return this.authService.login(loginDto, buildAuditContext(req));
+  }
+
+  @Patch('change-password')
+  @UseGuards(JwtAuthGuard)
+  changePassword(
+    @Body() dto: ChangePasswordDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const userId = req.user?.id || req.user?.userId || req.user?.sub || '';
+    return this.authService.changePassword(
+      userId,
+      dto,
+      buildAuditContext(req),
+    );
   }
 
   @Post('refresh')

@@ -2,12 +2,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -19,14 +17,8 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      // Définition d'une promesse pour simuler au moins 3 secondes d'animation
       const delay = new Promise((resolve) => setTimeout(resolve, 3000));
-
-      // Exécution en parallèle de la requête de connexion et du délai de 3s
       await Promise.all([login(email, password), delay]);
-
-      // Redirection vers le tableau de bord
-      router.push('/dashboard');
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message);
@@ -49,7 +41,7 @@ export default function LoginPage() {
         </p>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded text-sm">
+          <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded text-sm font-semibold">
             {error}
           </div>
         )}
@@ -90,7 +82,6 @@ export default function LoginPage() {
           >
             {isSubmitting ? (
               <>
-                {/* Spinner SVG rotatif (animate-spin) */}
                 <svg
                   className="animate-spin h-5 w-5 text-white"
                   xmlns="http://www.w3.org/2000/svg"

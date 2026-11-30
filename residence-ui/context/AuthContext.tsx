@@ -8,7 +8,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   getAccessToken,
   refreshAccessToken,
@@ -23,13 +23,18 @@ const API_BASE_URL = (
 
 const USER_DATA_KEY = 'user_data';
 
+export type SessionUser = AuthUser & {
+  mustChangePassword?: boolean;
+};
+
 interface AuthContextType {
-  user: AuthUser | null;
+  user: SessionUser | null;
   token: string | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   logoutAllSessions: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
+  markPasswordChanged: () => void;
   hasPermission: (permissionCode: string) => boolean;
   isLoading: boolean;
 }
@@ -45,12 +50,12 @@ const useIsClient = () => {
   );
 };
 
-function readStoredUser(): AuthUser | null {
+function readStoredUser(): SessionUser | null {
   if (typeof window === 'undefined') return null;
   const storedUser = window.localStorage.getItem(USER_DATA_KEY);
   if (!storedUser) return null;
   try {
-    return JSON.parse(storedUser) as AuthUser;
+    return JSON.parse(storedUser) as SessionUser;
   } catch {
     return null;
   }
@@ -66,9 +71,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return null;
   });
 
-  const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
+  const [user, setUser] = useState<SessionUser | null>(() => readStoredUser());
   const isLoading = !isClient;
   const router = useRouter();
+  const pathname = usePathname();
 
   // Synchronisation automatique entre onglets du navigateur
   useEffect(() => {
@@ -93,6 +99,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, [router]);
 
+  // Garde-fou : forcer /change-password tant que mustChangePassword est vrai
+  useEffect(() => {
+    if (!isClient) return;
+    if (
+      user?.mustChangePassword &&
+      pathname !== '/change-password' &&
+      pathname !== '/login'
+    ) {
+      router.replace('/change-password');
+    }
+  }, [isClient, user, pathname, router]);
+
   const login = async (email: string, password: string) => {
     const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
@@ -111,7 +129,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const data: {
       access_token: string;
       refresh_token?: string;
-      user: AuthUser;
+      user: SessionUser;
     } = await response.json();
 
     setToken(data.access_token);
@@ -121,7 +139,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       window.localStorage.setItem(USER_DATA_KEY, JSON.stringify(data.user));
     }
 
-    router.push('/dashboard');
+    if (data.user?.mustChangePassword) {
+      router.push('/change-password');
+    } else {
+      router.push('/dashboard');
+    }
+  };
+
+  const markPasswordChanged = () => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated: SessionUser = { ...prev, mustChangePassword: false };
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(USER_DATA_KEY, JSON.stringify(updated));
+      }
+      return updated;
+    });
   };
 
   const refreshSession = async (): Promise<string | null> => {
@@ -172,6 +205,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         logout,
         logoutAllSessions,
         refreshSession,
+        markPasswordChanged,
         hasPermission,
         isLoading,
       }}

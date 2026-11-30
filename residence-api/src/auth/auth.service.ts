@@ -1,5 +1,5 @@
 // src/auth/auth.service.ts
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import type { AuditActorContext } from '../bookings/bookings.service';
 import * as bcrypt from 'bcrypt';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 
 export interface TokenPairResponse {
   access_token: string;
@@ -18,6 +19,7 @@ export interface TokenPairResponse {
     lastName: string;
     role: string;
     permissions: string[];
+    mustChangePassword: boolean;
   };
 }
 
@@ -135,6 +137,7 @@ export class AuthService {
       lastName: string;
       roleName: string;
       permissions: string[];
+      mustChangePassword: boolean;
     },
     auditCtx?: AuditActorContext,
     previousTokenId?: string,
@@ -147,6 +150,7 @@ export class AuthService {
       email: user.email,
       role: user.roleName,
       permissions: user.permissions,
+      mustChangePassword: user.mustChangePassword,
     };
 
     const access_token = await this.jwtService.signAsync(payload, {
@@ -194,6 +198,7 @@ export class AuthService {
         lastName: user.lastName,
         role: user.roleName,
         permissions: user.permissions,
+        mustChangePassword: user.mustChangePassword,
       },
     };
   }
@@ -204,7 +209,6 @@ export class AuthService {
   ): Promise<TokenPairResponse> {
     const user = await this.validateUser(loginDto, auditCtx);
 
-    // Termine toute session encore active sur un autre appareil
     const revokedResult = await this.prisma.refreshToken.updateMany({
       where: { userId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -228,6 +232,42 @@ export class AuthService {
     });
 
     return tokens;
+  }
+
+  /**
+   * Modification du mot de passe (première connexion ou renouvellement)
+   */
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    auditCtx?: AuditActorContext,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Utilisateur introuvable.');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        password: hashedPassword,
+        mustChangePassword: false, // Réinitialise l'obligation
+      },
+    });
+
+    await this.auditService.log({
+      actorId: userId,
+      actorEmail: user.email,
+      action: 'USER_PASSWORD_CHANGED',
+      entity: 'User',
+      entityId: userId,
+      ipAddress: auditCtx?.ipAddress ?? null,
+      userAgent: auditCtx?.userAgent ?? null,
+    });
+
+    return { message: 'Mot de passe modifié avec succès.', mustChangePassword: false };
   }
 
   async refreshTokens(
