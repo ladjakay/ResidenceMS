@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString, IsNumber, Min } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsNumber, Min, IsString } from 'class-validator';
 import { BookingStatus } from '@prisma/client';
 
 export class UpdateBookingStatusDto {
@@ -8,12 +8,12 @@ export class UpdateBookingStatusDto {
   @IsNotEmpty()
   status: BookingStatus;
 
-  
-  @IsNumber()
-  @Min(0)
-  @IsString()
-  paidAmount?: number;
-  
   @IsOptional()
+  @IsNumber({}, { message: 'Le montant payé doit être un nombre.' })
+  @Min(0, { message: 'Le montant payé ne peut pas être inférieur à 0.' })
+  paidAmount?: number;
+
+  @IsOptional()
+  @IsString()
   cancellationReason?: string;
 }

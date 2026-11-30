@@ -292,7 +292,7 @@ export default function BookingsPage() {
     setIsModalTenantOpen(true);
   };
 
-  // Calcul automatique des nuits et du montant total
+  // Calcul automatique des nuits et du montant total (aperçu interface)
   const createSummary = useMemo(() => {
     const selectedRes = availableResidences.find((r) => r.id === formData.residenceId);
     const pricePerNight = selectedRes ? Number(selectedRes.pricePerNight) || 0 : 0;
@@ -338,11 +338,7 @@ export default function BookingsPage() {
         tenantId: formData.tenantId,
         checkIn: new Date(formData.checkIn).toISOString(),
         checkOut: new Date(formData.checkOut).toISOString(),
-        nightsCount: createSummary.nightsCount,
-        pricePerNight: createSummary.pricePerNight,
-        totalAmount: createSummary.totalAmount,
         discountAmount: Number(formData.discountAmount) || 0,
-        paidAmount: Number(formData.paidAmount) || 0,
         notes: formData.notes.trim() || undefined,
       };
 
@@ -534,42 +530,50 @@ export default function BookingsPage() {
     setCurrentPage(1);
   };
 
-  const submitStatusChange = async (
-    bookingId: string,
-    newStatus: string,
-    paidAmount?: number,
-  ) => {
-    try {
-      const token = getToken();
+const submitStatusChange = async (
+  bookingId: string,
+  newStatus: string,
+  paidAmount?: number | string,
+) => {
+  try {
+    const token = getToken();
+    const payload: { status: string; paidAmount?: number } = {
+      status: newStatus,
+    };
 
-      const response = await fetch(
-        `${API_BASE_URL}/bookings/${bookingId}/status`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ status: newStatus, paidAmount }),
-        },
-      );
-
-      if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.message || 'Erreur de mise à jour.');
-      }
-
-      const resData = await response.json();
-      const updated = resData.data ?? resData;
-
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, ...updated } : b)),
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur réseau.';
-      alert(msg);
+    if (paidAmount !== undefined && paidAmount !== '') {
+      const parsed = Number(paidAmount);
+      payload.paidAmount = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
     }
-  };
+
+    const response = await fetch(
+      `${API_BASE_URL}/bookings/${bookingId}/status`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      },
+    );
+
+    if (!response.ok) {
+      const errData = await response.json();
+      throw new Error(errData.message || 'Erreur de mise à jour.');
+    }
+
+    const resData = await response.json();
+    const updated = resData.data ?? resData;
+
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, ...updated } : b)),
+    );
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Erreur réseau.';
+    alert(msg);
+  }
+};
 
   const handleSelectStatus = (booking: Booking, targetStatus: string) => {
     if (targetStatus === 'CONFIRMED') {
@@ -1319,7 +1323,7 @@ export default function BookingsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const numericAmount = Number(inputPaidAmount) || 0;
+                  const numericAmount = Math.max(0, Number(inputPaidAmount) || 0);
                   submitStatusChange(
                     selectedBookingForConfirm.id,
                     'CONFIRMED',
