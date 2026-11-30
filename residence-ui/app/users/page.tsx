@@ -26,6 +26,53 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
 ).replace(/\/+$/, '');
 
+function evaluatePasswordStrength(password: string) {
+  if (!password) {
+    return {
+      level: 'none' as const,
+      label: '',
+      widthPercent: 0,
+      barClass: 'bg-transparent',
+      textClass: 'text-gray-600',
+    };
+  }
+
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (password.length >= 12) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password)) score += 1;
+  if (/[^A-Za-z0-9]/.test(password)) score += 1;
+
+  if (score <= 2 || password.length < 8) {
+    return {
+      level: 'simple' as const,
+      label: 'Simple',
+      widthPercent: 33,
+      barClass: 'bg-red-600',
+      textClass: 'text-red-700',
+    };
+  }
+
+  if (score <= 3) {
+    return {
+      level: 'moyen' as const,
+      label: 'Moyen',
+      widthPercent: 66,
+      barClass: 'bg-amber-500',
+      textClass: 'text-amber-700',
+    };
+  }
+
+  return {
+    level: 'complique' as const,
+    label: 'Compliqué',
+    widthPercent: 100,
+    barClass: 'bg-emerald-600',
+    textClass: 'text-emerald-700',
+  };
+}
+
 export default function UsersManagementPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -55,6 +102,9 @@ export default function UsersManagementPage() {
   const [isRolePermOpen, setIsRolePermOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
+  // Affichage / masquage du mot de passe à la création
+  const [showPassword, setShowPassword] = useState(false);
+
   // Formulaires
   const [formData, setFormData] = useState({
     firstName: '',
@@ -70,6 +120,11 @@ export default function UsersManagementPage() {
   // Permissions et rôle sélectionnés lors de la modification des droits
   const [selectedRole, setSelectedRole] = useState<string>('AGENT');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+
+  const passwordStrength = useMemo(
+    () => evaluatePasswordStrength(formData.password),
+    [formData.password],
+  );
 
   // Classes de style haut contraste
   const inputStyle =
@@ -241,6 +296,12 @@ export default function UsersManagementPage() {
   // Création d'un utilisateur
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (formData.password.length < 8) {
+      alert('Le mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+
     try {
       const token = localStorage.getItem('access_token');
       const res = await fetch(`${API_BASE_URL}/users`, {
@@ -261,6 +322,7 @@ export default function UsersManagementPage() {
       }
 
       setIsCreateOpen(false);
+      setShowPassword(false);
       setFormData({ firstName: '', lastName: '', email: '', password: '', role: 'AGENT' });
       setCreatePermissions([]);
       refetchUsers();
@@ -411,6 +473,7 @@ export default function UsersManagementPage() {
           type="button"
           onClick={() => {
             setFormData({ firstName: '', lastName: '', email: '', password: '', role: 'AGENT' });
+            setShowPassword(false);
             setCreatePermissions([]);
             setIsCreateOpen(true);
           }}
@@ -673,7 +736,7 @@ export default function UsersManagementPage() {
       {/* MODAL 1 : CRÉER UN UTILISATEUR */}
       {isCreateOpen && (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 border border-gray-300">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 border border-gray-300 max-h-[90vh] overflow-y-auto">
             <h2 className="text-lg font-black text-gray-900 mb-4">Créer un Utilisateur</h2>
             <form onSubmit={handleCreateUser} className="space-y-4">
               <div>
@@ -708,13 +771,46 @@ export default function UsersManagementPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-900 uppercase mb-1">Mot de passe</label>
-                <input
-                  type="password"
-                  required
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className={inputStyle}
-                />
+                <div className="relative flex items-center">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className={`${inputStyle} pr-20`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2 px-2 py-1 text-xs font-bold text-blue-700 hover:text-blue-900 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 cursor-pointer"
+                  >
+                    {showPassword ? 'Masquer' : 'Afficher'}
+                  </button>
+                </div>
+
+                <p className="text-[11px] font-semibold text-gray-600 mt-1">
+                  Minimum 8 caractères requis.
+                </p>
+
+                {formData.password.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden border border-gray-300">
+                      <div
+                        className={`h-full transition-all duration-300 ${passwordStrength.barClass}`}
+                        style={{ width: `${passwordStrength.widthPercent}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className={passwordStrength.textClass}>
+                        Niveau : {passwordStrength.label}
+                      </span>
+                      <span className="text-gray-600">
+                        {formData.password.length} caractère(s)
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-900 uppercase mb-1">Rôle Initial</label>
@@ -747,7 +843,10 @@ export default function UsersManagementPage() {
               <div className="flex justify-end gap-2 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsCreateOpen(false)}
+                  onClick={() => {
+                    setIsCreateOpen(false);
+                    setShowPassword(false);
+                  }}
                   className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-900 text-sm font-bold rounded-md"
                 >
                   Annuler
