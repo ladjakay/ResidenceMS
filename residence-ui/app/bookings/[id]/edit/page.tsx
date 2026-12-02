@@ -1,9 +1,10 @@
-// residence-ui/app/bookings/[id]/edit/page.tsx
+// app/bookings/[id]/edit/page.tsx
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useEffect, useState, useMemo, use } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { authFetch } from '@/lib/auth-client';
 
 interface BookingDetail {
   id: string;
@@ -20,14 +21,13 @@ interface BookingDetail {
   residence?: { id: string; name: string; pricePerNight: number };
 }
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
+interface EditBookingPageProps {
+  params: Promise<{ id: string }>;
+}
 
-export default function EditBookingPage() {
+export default function EditBookingPage({ params }: EditBookingPageProps) {
+  const { id: bookingId } = use(params);
   const router = useRouter();
-  const params = useParams();
-  const bookingId = params?.id as string;
 
   const [booking, setBooking] = useState<BookingDetail | null>(null);
   const [checkIn, setCheckIn] = useState('');
@@ -38,19 +38,12 @@ export default function EditBookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Charger la réservation existante
   useEffect(() => {
     if (!bookingId) return;
 
-    const token =
-      localStorage.getItem('token') ||
-      localStorage.getItem('access_token') ||
-      localStorage.getItem('accessToken');
-
-    fetch(`${API_BASE_URL}/bookings/${bookingId}`, {
+    authFetch(`/bookings/${bookingId}`, {
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
       },
     })
       .then(async (res) => {
@@ -73,9 +66,18 @@ export default function EditBookingPage() {
       .finally(() => setLoading(false));
   }, [bookingId]);
 
-  // Calcul dynamique des montants pour le récapitulatif
   const summary = useMemo(() => {
-    if (!booking) return { nights: 0, pricePerNight: 0, rawTotal: 0, discount: 0, total: 0, paid: 0, remaining: 0 };
+    if (!booking) {
+      return {
+        nights: 0,
+        pricePerNight: 0,
+        rawTotal: 0,
+        discount: 0,
+        total: 0,
+        paid: 0,
+        remaining: 0,
+      };
+    }
 
     const pricePerNight = Number(booking.pricePerNight || booking.residence?.pricePerNight || 0);
     const discount = Number(booking.discountAmount || 0);
@@ -105,16 +107,10 @@ export default function EditBookingPage() {
     setError(null);
 
     try {
-      const token =
-        localStorage.getItem('token') ||
-        localStorage.getItem('access_token') ||
-        localStorage.getItem('accessToken');
-
-      const response = await fetch(`${API_BASE_URL}/bookings/${bookingId}`, {
+      const response = await authFetch(`/bookings/${bookingId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           checkIn,
@@ -124,7 +120,7 @@ export default function EditBookingPage() {
       });
 
       if (!response.ok) {
-        const errData = await response.json();
+        const errData = await response.json().catch(() => ({}));
         throw new Error(errData.message || 'Erreur lors de la modification de la réservation.');
       }
 
@@ -183,7 +179,6 @@ export default function EditBookingPage() {
       )}
 
       <form onSubmit={handleSubmit} className="bg-white p-6 border border-gray-200 rounded-lg shadow-md space-y-5">
-        {/* Résidence et Client (Lecture seule) */}
         <div className="grid grid-cols-2 gap-4 bg-gray-100 p-3 rounded-md border border-gray-300 text-sm">
           <div>
             <span className="text-gray-600 block text-xs">Client :</span>
@@ -197,7 +192,6 @@ export default function EditBookingPage() {
           </div>
         </div>
 
-        {/* Date de Check-in */}
         <div>
           <label className="block text-sm font-bold text-gray-900 mb-1">
             Date arrivée (Check-in)
@@ -212,7 +206,6 @@ export default function EditBookingPage() {
           />
         </div>
 
-        {/* Date de Check-out */}
         <div>
           <label className="block text-sm font-bold text-gray-900 mb-1">
             Date de départ (Check-out)
@@ -227,7 +220,6 @@ export default function EditBookingPage() {
           />
         </div>
 
-        {/* Notes / Remarques */}
         <div>
           <label className="block text-sm font-bold text-gray-900 mb-1">
             Notes / Observations
@@ -242,7 +234,6 @@ export default function EditBookingPage() {
           />
         </div>
 
-        {/* Récapitulatif financier en bas de page (incluant la remise) */}
         <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2.5 mt-6">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1 mb-2">
             Récapitulatif Financier ({summary.nights} nuitée{summary.nights > 1 ? 's' : ''})
@@ -279,7 +270,6 @@ export default function EditBookingPage() {
           </div>
         </div>
 
-        {/* Boutons d'action */}
         <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
           <Link
             href="/bookings"

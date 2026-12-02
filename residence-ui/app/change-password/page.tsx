@@ -4,11 +4,7 @@
 import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { getAccessToken } from '@/lib/auth-client';
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
+import { authFetch } from '@/lib/auth-client';
 
 function evaluatePasswordStrength(password: string) {
   if (!password) {
@@ -85,13 +81,10 @@ export default function ChangePasswordPage() {
     setIsSubmitting(true);
 
     try {
-      const token = getAccessToken();
-
-      const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
+      const response = await authFetch('/auth/change-password', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ newPassword }),
       });

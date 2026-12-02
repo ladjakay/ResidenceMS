@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { authFetch } from '@/lib/auth-client';
 
 interface Permission {
   id: string;
@@ -21,10 +22,6 @@ interface User {
   role: string;
   permissions?: string[];
 }
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
 
 function evaluatePasswordStrength(password: string) {
   if (!password) {
@@ -77,35 +74,27 @@ export default function UsersManagementPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
 
-  // États pour la liste et les filtres
   const [users, setUsers] = useState<User[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
   const [isFetching, setIsFetching] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Clé de rafraîchissement
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
-  // Filtres
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'desactive'>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
 
-  // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
-  // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [isCreatePermOpen, setIsCreatePermOpen] = useState(false); // Modal permissions pour la création
+  const [isCreatePermOpen, setIsCreatePermOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isRolePermOpen, setIsRolePermOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
-  // Affichage / masquage du mot de passe à la création
   const [showPassword, setShowPassword] = useState(false);
 
-  // Formulaires
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -114,10 +103,7 @@ export default function UsersManagementPage() {
     role: 'AGENT',
   });
 
-  // Permissions sélectionnées lors de la création
   const [createPermissions, setCreatePermissions] = useState<string[]>([]);
-
-  // Permissions et rôle sélectionnés lors de la modification des droits
   const [selectedRole, setSelectedRole] = useState<string>('AGENT');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
 
@@ -126,7 +112,6 @@ export default function UsersManagementPage() {
     [formData.password],
   );
 
-  // Classes de style haut contraste
   const inputStyle =
     'w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-bold text-gray-900 bg-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent';
 
@@ -138,7 +123,6 @@ export default function UsersManagementPage() {
     setRefreshTrigger((prev) => prev + 1);
   };
 
-  // 1. Protection de la page : réservée au SUPER_ADMIN
   useEffect(() => {
     if (!isLoading) {
       if (!user) {
@@ -149,7 +133,6 @@ export default function UsersManagementPage() {
     }
   }, [user, isLoading, router]);
 
-  // 2. Chargement asynchrone des utilisateurs
   useEffect(() => {
     if (user?.role !== 'SUPER_ADMIN') return;
 
@@ -157,16 +140,12 @@ export default function UsersManagementPage() {
 
     async function loadUsers() {
       try {
-        const token = localStorage.getItem('access_token');
         const queryParams = new URLSearchParams();
-
         if (search) queryParams.append('search', search);
         if (statusFilter !== 'all') queryParams.append('status', statusFilter);
         if (roleFilter !== 'all') queryParams.append('role', roleFilter);
 
-        const res = await fetch(`${API_BASE_URL}/users?${queryParams.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await authFetch(`/users?${queryParams.toString()}`);
 
         if (!res.ok) throw new Error('Erreur lors du chargement des utilisateurs.');
         const data = await res.json();
@@ -193,7 +172,6 @@ export default function UsersManagementPage() {
     };
   }, [user, search, statusFilter, roleFilter, refreshTrigger]);
 
-  // 3. Chargement des permissions globales
   useEffect(() => {
     if (user?.role !== 'SUPER_ADMIN') return;
 
@@ -201,10 +179,7 @@ export default function UsersManagementPage() {
 
     async function loadPermissions() {
       try {
-        const token = localStorage.getItem('access_token');
-        const res = await fetch(`${API_BASE_URL}/permissions`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await authFetch('/permissions');
 
         if (res.ok && isMounted) {
           const data = await res.json();
@@ -222,7 +197,6 @@ export default function UsersManagementPage() {
     };
   }, [user]);
 
-  // Résumé calculé sur les utilisateurs retournés
   const summaryStats = useMemo(() => {
     const totalCount = users.length;
     const activeCount = users.filter((u) => u.isActive).length;
@@ -241,7 +215,6 @@ export default function UsersManagementPage() {
     };
   }, [users]);
 
-  // Découpage paginé
   const totalPages = Math.ceil(users.length / pageSize) || 1;
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedUsers = useMemo(() => {
@@ -249,7 +222,6 @@ export default function UsersManagementPage() {
     return users.slice(start, start + pageSize);
   }, [users, safeCurrentPage, pageSize]);
 
-  // Actions de sélection globale
   const handleSelectAllCreatePerms = () => {
     setCreatePermissions(availablePermissions.map((p) => p.code));
   };
@@ -266,7 +238,6 @@ export default function UsersManagementPage() {
     setSelectedPermissions([]);
   };
 
-  // Gestionnaires de filtres
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setIsFetching(true);
     setSearch(e.target.value);
@@ -293,7 +264,6 @@ export default function UsersManagementPage() {
     setCurrentPage(1);
   };
 
-  // Création d'un utilisateur
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -303,12 +273,10 @@ export default function UsersManagementPage() {
     }
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch(`${API_BASE_URL}/users`, {
+      const res = await authFetch('/users', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           ...formData,
@@ -317,7 +285,7 @@ export default function UsersManagementPage() {
       });
 
       if (!res.ok) {
-        const errData = await res.json();
+        const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || 'Erreur lors de la création');
       }
 
@@ -331,18 +299,15 @@ export default function UsersManagementPage() {
     }
   };
 
-  // Modification des infos utilisateur
   const handleEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch(`${API_BASE_URL}/users/${selectedUser.id}`, {
+      const res = await authFetch(`/users/${selectedUser.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           firstName: formData.firstName,
@@ -352,7 +317,7 @@ export default function UsersManagementPage() {
       });
 
       if (!res.ok) {
-        const errData = await res.json();
+        const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || 'Erreur lors de la modification');
       }
 
@@ -364,18 +329,15 @@ export default function UsersManagementPage() {
     }
   };
 
-  // Activer / Désactiver un compte
   const handleToggleStatus = async (targetUser: User) => {
     const action = targetUser.isActive ? 'désactiver' : 'activer';
     if (!confirm(`Voulez-vous vraiment ${action} l'utilisateur ${targetUser.email} ?`)) return;
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch(`${API_BASE_URL}/users/${targetUser.id}/status`, {
+      const res = await authFetch(`/users/${targetUser.id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ isActive: !targetUser.isActive }),
       });
@@ -387,17 +349,14 @@ export default function UsersManagementPage() {
     }
   };
 
-  // Sauvegarde des droits (Rôle + Permissions)
   const handleSaveRoleAndPermissions = async () => {
     if (!selectedUser) return;
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch(`${API_BASE_URL}/users/${selectedUser.id}/permissions`, {
+      const res = await authFetch(`/users/${selectedUser.id}/permissions`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           role: selectedRole,
@@ -436,13 +395,13 @@ export default function UsersManagementPage() {
 
   const toggleCreatePermission = (code: string) => {
     setCreatePermissions((prev) =>
-      prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]
+      prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code],
     );
   };
 
   const togglePermissionCheckbox = (code: string) => {
     setSelectedPermissions((prev) =>
-      prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]
+      prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code],
     );
   };
 
@@ -585,7 +544,6 @@ export default function UsersManagementPage() {
         </div>
       </div>
 
-      {/* Message d'erreur */}
       {error && (
         <div className="p-4 mb-6 text-sm font-bold text-red-900 bg-red-100 border border-red-300 rounded-lg">
           {error}
@@ -825,7 +783,6 @@ export default function UsersManagementPage() {
                 </select>
               </div>
 
-              {/* BOUTON DE SÉLECTION DES PERMISSIONS À LA CRÉATION */}
               <div className="pt-2">
                 <label className="block text-xs font-bold text-gray-900 uppercase mb-1">Permissions Initiales</label>
                 <button
@@ -991,7 +948,6 @@ export default function UsersManagementPage() {
             </p>
 
             <div className="space-y-6">
-              {/* Choix du rôle */}
               <div>
                 <label className="block text-xs font-bold text-gray-900 uppercase mb-2">Rôle Principal</label>
                 <select
@@ -1005,7 +961,6 @@ export default function UsersManagementPage() {
                 </select>
               </div>
 
-              {/* Sélection fine des permissions avec "Tout cocher / Tout décocher" */}
               <div>
                 <div className="flex justify-between items-center mb-2">
                   <label className="block text-xs font-bold text-gray-900 uppercase">

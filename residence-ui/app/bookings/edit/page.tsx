@@ -1,3 +1,4 @@
+// residence-ui/app/bookings/edit/page.tsx
 'use client';
 
 import { useEffect, useState, use } from 'react';

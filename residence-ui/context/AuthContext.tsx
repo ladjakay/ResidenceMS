@@ -10,10 +10,12 @@ import React, {
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  clearTokens,
   getAccessToken,
   refreshAccessToken,
   requestLogout,
   saveTokens,
+  SESSION_EXPIRED_EVENT,
   type AuthUser,
 } from '@/lib/auth-client';
 
@@ -89,15 +91,30 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setToken(nextToken);
         setUser(nextUser);
 
-        if (!nextToken || !nextUser) {
-          router.push('/login');
+        if ((!nextToken || !nextUser) && pathname !== '/login') {
+          router.replace('/login');
         }
       }
     };
 
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
-  }, [router]);
+  }, [router, pathname]);
+
+  // Réaction immédiate lorsque la session expire ou que le refresh échoue
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setToken(null);
+      setUser(null);
+      if (pathname !== '/login') {
+        router.replace('/login');
+      }
+    };
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () =>
+      window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, [router, pathname]);
 
   // Garde-fou : forcer /change-password tant que mustChangePassword est vrai
   useEffect(() => {
@@ -160,11 +177,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const refreshSession = async (): Promise<string | null> => {
     const nextToken = await refreshAccessToken();
     if (!nextToken) {
+      clearTokens();
       setToken(null);
       setUser(null);
-      if (typeof window !== 'undefined') {
-        window.localStorage.removeItem(USER_DATA_KEY);
-      }
       return null;
     }
     setToken(nextToken);
@@ -175,20 +190,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     await requestLogout(false);
     setToken(null);
     setUser(null);
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(USER_DATA_KEY);
-    }
-    router.push('/login');
+    router.replace('/login');
   };
 
   const logoutAllSessions = async () => {
     await requestLogout(true);
     setToken(null);
     setUser(null);
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(USER_DATA_KEY);
-    }
-    router.push('/login');
+    router.replace('/login');
   };
 
   const hasPermission = (permissionCode: string): boolean => {

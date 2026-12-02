@@ -4,6 +4,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import DownloadReceiptButton from '@/components/bookings/DownloadReceiptButton';
+import { authFetch } from '@/lib/auth-client';
 
 export interface Booking {
   id: string;
@@ -34,10 +35,6 @@ interface TenantOption {
   phone?: string;
   isActive?: boolean;
 }
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
 
 export default function BookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -87,13 +84,19 @@ export default function BookingsPage() {
   const [isModalTenantOpen, setIsModalTenantOpen] = useState<boolean>(false);
   const modalTenantBoxRef = useRef<HTMLDivElement | null>(null);
 
+  // État pour la création rapide d'un client au sein du modal de réservation
+  const [showQuickClientForm, setShowQuickClientForm] = useState<boolean>(false);
+  const [quickClientData, setQuickClientData] = useState({
+    lastName: '',
+    firstName: '',
+    phone: '',
+    email: '',
+  });
+  const [isSubmittingQuickClient, setIsSubmittingQuickClient] = useState<boolean>(false);
+  const [quickClientError, setQuickClientError] = useState<string | null>(null);
+
   const inputStyle =
     'w-full border border-gray-300 rounded-lg p-2.5 text-sm font-bold text-gray-900 bg-white placeholder-gray-500 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none';
-
-  const getToken = () =>
-    localStorage.getItem('token') ||
-    localStorage.getItem('access_token') ||
-    localStorage.getItem('accessToken');
 
   // Ferme les listes déroulantes lors d'un clic extérieur
   useEffect(() => {
@@ -124,17 +127,16 @@ export default function BookingsPage() {
   }, []);
 
   const fetchBookingsData = useCallback(async () => {
-    const token = getToken();
-
-    const response = await fetch(`${API_BASE_URL}/bookings`, {
+    const response = await authFetch('/bookings', {
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
       },
     });
 
     if (!response.ok) {
-      throw new Error(`Erreur HTTP ${response.status} lors de la récupération des réservations.`);
+      throw new Error(
+        `Erreur HTTP ${response.status} lors de la récupération des réservations.`,
+      );
     }
 
     return response.json();
@@ -185,15 +187,12 @@ export default function BookingsPage() {
   const formatTenantLabel = (t: TenantOption) =>
     `${t.lastName} ${t.firstName}${t.phone ? ` (${t.phone})` : ''}`.trim();
 
-  // Chargement des résidences et clients pour le modal de création (combobox vides au démarrage)
+  // Chargement des résidences et clients pour le modal de création
   const openCreateModal = async () => {
-    const token = getToken();
-    const headers = { Authorization: `Bearer ${token}` };
-
     try {
       const [resRes, tenRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/residences`, { headers }),
-        fetch(`${API_BASE_URL}/tenants`, { headers }),
+        authFetch('/residences'),
+        authFetch('/clients'),
       ]);
 
       const resData = resRes.ok ? await resRes.json() : [];
@@ -220,6 +219,9 @@ export default function BookingsPage() {
       setModalTenantQuery('');
       setIsModalResidenceOpen(false);
       setIsModalTenantOpen(false);
+      setShowQuickClientForm(false);
+      setQuickClientData({ lastName: '', firstName: '', phone: '', email: '' });
+      setQuickClientError(null);
       setIsCreateOpen(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erreur lors du chargement des données.';
@@ -227,7 +229,6 @@ export default function BookingsPage() {
     }
   };
 
-  // Résidences filtrées dans le modal
   const filteredModalResidences = useMemo(() => {
     const q = modalResidenceQuery.trim().toLowerCase();
     if (!q) return availableResidences;
@@ -237,7 +238,6 @@ export default function BookingsPage() {
     });
   }, [availableResidences, modalResidenceQuery]);
 
-  // Clients filtrés dans le modal
   const filteredModalTenants = useMemo(() => {
     const q = modalTenantQuery.trim().toLowerCase();
     if (!q) return availableTenants;
@@ -292,7 +292,51 @@ export default function BookingsPage() {
     setIsModalTenantOpen(true);
   };
 
-  // Calcul automatique des nuits et du montant total (aperçu interface)
+  const handleCreateQuickClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setQuickClientError(null);
+
+    if (!quickClientData.lastName.trim() || !quickClientData.firstName.trim() || !quickClientData.phone.trim()) {
+      setQuickClientError('Le nom, le prénom et le téléphone sont obligatoires.');
+      return;
+    }
+
+    setIsSubmittingQuickClient(true);
+    try {
+      const response = await authFetch('/clients', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          lastName: quickClientData.lastName.trim(),
+          firstName: quickClientData.firstName.trim(),
+          phone: quickClientData.phone.trim(),
+          email: quickClientData.email.trim() || undefined,
+        }),
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.message || 'Erreur lors de la création du client.');
+      }
+
+      const newClient: TenantOption = await response.json();
+
+      setAvailableTenants((prev) => [newClient, ...prev]);
+      setFormData((prev) => ({ ...prev, tenantId: newClient.id }));
+      setModalTenantQuery(formatTenantLabel(newClient));
+
+      setShowQuickClientForm(false);
+      setQuickClientData({ lastName: '', firstName: '', phone: '', email: '' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erreur réseau.';
+      setQuickClientError(msg);
+    } finally {
+      setIsSubmittingQuickClient(false);
+    }
+  };
+
   const createSummary = useMemo(() => {
     const selectedRes = availableResidences.find((r) => r.id === formData.residenceId);
     const pricePerNight = selectedRes ? Number(selectedRes.pricePerNight) || 0 : 0;
@@ -309,13 +353,22 @@ export default function BookingsPage() {
 
     const discount = Math.max(0, Number(formData.discountAmount) || 0);
     const totalAmount = Math.max(0, nightsCount * pricePerNight - discount);
+    const paidAmount = Math.max(0, Number(formData.paidAmount) || 0);
+    const remainingAmount = Math.max(0, totalAmount - paidAmount);
 
-    return { nightsCount, pricePerNight, totalAmount };
+    return {
+      nightsCount,
+      pricePerNight,
+      totalAmount,
+      paidAmount,
+      remainingAmount,
+    };
   }, [
     formData.residenceId,
     formData.checkIn,
     formData.checkOut,
     formData.discountAmount,
+    formData.paidAmount,
     availableResidences,
   ]);
 
@@ -329,24 +382,28 @@ export default function BookingsPage() {
       alert('La date de départ doit être postérieure à la date d’arrivée.');
       return;
     }
+    if (createSummary.paidAmount > createSummary.totalAmount) {
+      alert('Le montant payé ne peut pas dépasser le montant total de la réservation.');
+      return;
+    }
 
     setIsSubmittingCreate(true);
     try {
-      const token = getToken();
       const payload = {
         residenceId: formData.residenceId,
         tenantId: formData.tenantId,
         checkIn: new Date(formData.checkIn).toISOString(),
         checkOut: new Date(formData.checkOut).toISOString(),
-        discountAmount: Number(formData.discountAmount) || 0,
+        discountAmount:
+          createSummary.nightsCount > 0 ? Math.max(0, Number(formData.discountAmount) || 0) : 0,
+        paidAmount: createSummary.paidAmount,
         notes: formData.notes.trim() || undefined,
       };
 
-      const response = await fetch(`${API_BASE_URL}/bookings`, {
+      const response = await authFetch('/bookings', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
@@ -366,7 +423,6 @@ export default function BookingsPage() {
     }
   };
 
-  // Extrait la liste unique des résidences pour le combobox des filtres
   const uniqueResidences = useMemo(() => {
     const map = new Map<string, string>();
     bookings.forEach((b) => {
@@ -415,7 +471,6 @@ export default function BookingsPage() {
     setCurrentPage(1);
   };
 
-  // Applique les filtres combinés
   const filteredBookings = useMemo(() => {
     return bookings.filter((booking) => {
       if (searchTenant.trim()) {
@@ -476,7 +531,6 @@ export default function BookingsPage() {
     endDate,
   ]);
 
-  // Calculs du résumé des données filtrées
   const summaryMetrics = useMemo(() => {
     let totalExpected = 0;
     let totalPaid = 0;
@@ -502,7 +556,6 @@ export default function BookingsPage() {
     };
   }, [bookings.length, filteredBookings]);
 
-  // Découpage paginé des réservations
   const totalPages = Math.ceil(filteredBookings.length / pageSize) || 1;
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedBookings = useMemo(() => {
@@ -530,50 +583,45 @@ export default function BookingsPage() {
     setCurrentPage(1);
   };
 
-const submitStatusChange = async (
-  bookingId: string,
-  newStatus: string,
-  paidAmount?: number | string,
-) => {
-  try {
-    const token = getToken();
-    const payload: { status: string; paidAmount?: number } = {
-      status: newStatus,
-    };
+  const submitStatusChange = async (
+    bookingId: string,
+    newStatus: string,
+    paidAmount?: number | string,
+  ) => {
+    try {
+      const payload: { status: string; paidAmount?: number } = {
+        status: newStatus,
+      };
 
-    if (paidAmount !== undefined && paidAmount !== '') {
-      const parsed = Number(paidAmount);
-      payload.paidAmount = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
-    }
+      if (paidAmount !== undefined && paidAmount !== '') {
+        const parsed = Number(paidAmount);
+        payload.paidAmount = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+      }
 
-    const response = await fetch(
-      `${API_BASE_URL}/bookings/${bookingId}/status`,
-      {
+      const response = await authFetch(`/bookings/${bookingId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
-      },
-    );
+      });
 
-    if (!response.ok) {
-      const errData = await response.json();
-      throw new Error(errData.message || 'Erreur de mise à jour.');
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.message || 'Erreur de mise à jour.');
+      }
+
+      const resData = await response.json();
+      const updated = resData.data ?? resData;
+
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, ...updated } : b)),
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erreur réseau.';
+      alert(msg);
     }
-
-    const resData = await response.json();
-    const updated = resData.data ?? resData;
-
-    setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, ...updated } : b)),
-    );
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Erreur réseau.';
-    alert(msg);
-  }
-};
+  };
 
   const handleSelectStatus = (booking: Booking, targetStatus: string) => {
     if (targetStatus === 'CONFIRMED') {
@@ -697,7 +745,6 @@ const submitStatusChange = async (
             </select>
           </div>
 
-          {/* Combobox Résidence avec saisie et filtrage instantané */}
           <div ref={residenceComboboxRef} className="relative">
             <label
               htmlFor="residence-combobox-input"
@@ -1017,14 +1064,13 @@ const submitStatusChange = async (
         </div>
       )}
 
-      {/* MODAL NOUVELLE RÉSERVATION AVEC COMBOBOX FILTRABLES */}
+      {/* MODAL NOUVELLE RÉSERVATION AVEC COMBOBOX ET AJOUT RAPIDE DE CLIENT */}
       {isCreateOpen && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl p-6 max-w-lg w-full space-y-4 shadow-2xl border border-gray-300 max-h-[90vh] overflow-y-auto">
             <h3 className="text-xl font-black text-gray-900">Nouvelle Réservation</h3>
 
             <form onSubmit={handleCreateBooking} className="space-y-4">
-              {/* Combobox Résidence filtrable */}
               <div ref={modalResidenceBoxRef} className="relative">
                 <label
                   htmlFor="modal-residence-combobox"
@@ -1110,50 +1156,161 @@ const submitStatusChange = async (
                 )}
               </div>
 
-              {/* Combobox Client filtrable */}
-              <div ref={modalTenantBoxRef} className="relative">
-                <label
-                  htmlFor="modal-tenant-combobox"
-                  className="block text-xs font-bold text-gray-900 uppercase mb-1"
-                >
-                  Client *
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    id="modal-tenant-combobox"
-                    type="text"
-                    autoComplete="off"
-                    value={modalTenantQuery}
-                    onFocus={() => setIsModalTenantOpen(true)}
-                    onChange={(e) => handleModalTenantInputChange(e.target.value)}
-                    placeholder="Taper un nom, prénom ou téléphone..."
-                    className="w-full border border-gray-300 rounded-lg py-2.5 pl-3 pr-14 text-sm font-bold text-gray-900 bg-white placeholder-gray-500 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
-                  />
-                  {modalTenantQuery && (
-                    <button
-                      type="button"
-                      onClick={handleClearModalTenant}
-                      aria-label="Effacer le client sélectionné"
-                      className="absolute right-8 text-gray-500 hover:text-red-600 text-xs font-black px-1 cursor-pointer"
-                    >
-                      ✕
-                    </button>
-                  )}
+              <div ref={modalTenantBoxRef} className="relative space-y-2">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="modal-tenant-combobox"
+                    className="block text-xs font-bold text-gray-900 uppercase"
+                  >
+                    Client *
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setIsModalTenantOpen((prev) => !prev)}
-                    aria-label="Ouvrir la liste des clients"
-                    className="absolute right-3 text-gray-600 hover:text-gray-900 text-xs font-black px-1 cursor-pointer"
+                    onClick={() => {
+                      setShowQuickClientForm((prev) => !prev);
+                      setQuickClientError(null);
+                    }}
+                    className="text-xs font-bold text-blue-700 hover:text-blue-900 hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    ▾
+                    {showQuickClientForm ? '✕ Masquer le formulaire' : '+ Nouveau client'}
                   </button>
                 </div>
 
-                {isModalTenantOpen && (
+                {showQuickClientForm ? (
+                  <div className="bg-blue-50/60 border border-blue-200 rounded-lg p-3 space-y-3 shadow-inner">
+                    <div className="text-xs font-black text-blue-950 uppercase border-b border-blue-200 pb-1">
+                      Créer un nouveau client
+                    </div>
+
+                    {quickClientError && (
+                      <div className="p-2 bg-red-100 border border-red-300 text-red-900 text-xs font-bold rounded">
+                        {quickClientError}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-900 mb-0.5">Nom *</label>
+                        <input
+                          type="text"
+                          required
+                          value={quickClientData.lastName}
+                          onChange={(e) =>
+                            setQuickClientData({ ...quickClientData, lastName: e.target.value })
+                          }
+                          placeholder="Ex: KOUASSI"
+                          className="w-full border border-gray-300 rounded p-1.5 text-xs font-bold text-gray-900 bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-900 mb-0.5">Prénom *</label>
+                        <input
+                          type="text"
+                          required
+                          value={quickClientData.firstName}
+                          onChange={(e) =>
+                            setQuickClientData({ ...quickClientData, firstName: e.target.value })
+                          }
+                          placeholder="Ex: Yao"
+                          className="w-full border border-gray-300 rounded p-1.5 text-xs font-bold text-gray-900 bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-900 mb-0.5">Téléphone *</label>
+                        <input
+                          type="text"
+                          required
+                          value={quickClientData.phone}
+                          onChange={(e) =>
+                            setQuickClientData({ ...quickClientData, phone: e.target.value })
+                          }
+                          placeholder="Ex: 0707000000"
+                          className="w-full border border-gray-300 rounded p-1.5 text-xs font-bold text-gray-900 bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-900 mb-0.5">Email (optionnel)</label>
+                        <input
+                          type="email"
+                          value={quickClientData.email}
+                          onChange={(e) =>
+                            setQuickClientData({ ...quickClientData, email: e.target.value })
+                          }
+                          placeholder="client@exemple.com"
+                          className="w-full border border-gray-300 rounded p-1.5 text-xs font-bold text-gray-900 bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickClientForm(false)}
+                        className="px-2.5 py-1 text-xs font-bold text-gray-700 bg-gray-200 hover:bg-gray-300 rounded"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCreateQuickClient}
+                        disabled={isSubmittingQuickClient}
+                        className="px-3 py-1 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded shadow-sm"
+                      >
+                        {isSubmittingQuickClient ? 'Enregistrement...' : 'Créer et Sélectionner'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="relative flex items-center">
+                    <input
+                      id="modal-tenant-combobox"
+                      type="text"
+                      autoComplete="off"
+                      value={modalTenantQuery}
+                      onFocus={() => setIsModalTenantOpen(true)}
+                      onChange={(e) => handleModalTenantInputChange(e.target.value)}
+                      placeholder="Taper un nom, prénom ou téléphone..."
+                      className="w-full border border-gray-300 rounded-lg py-2.5 pl-3 pr-14 text-sm font-bold text-gray-900 bg-white placeholder-gray-500 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
+                    />
+                    {modalTenantQuery && (
+                      <button
+                        type="button"
+                        onClick={handleClearModalTenant}
+                        aria-label="Effacer le client sélectionné"
+                        className="absolute right-8 text-gray-500 hover:text-red-600 text-xs font-black px-1 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsModalTenantOpen((prev) => !prev)}
+                      aria-label="Ouvrir la liste des clients"
+                      className="absolute right-3 text-gray-600 hover:text-gray-900 text-xs font-black px-1 cursor-pointer"
+                    >
+                      ▾
+                    </button>
+                  </div>
+                )}
+
+                {isModalTenantOpen && !showQuickClientForm && (
                   <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-gray-300 bg-white shadow-lg">
                     {filteredModalTenants.length === 0 ? (
-                      <div className="px-3 py-2.5 text-xs font-semibold text-gray-500">
-                        Aucun client pour &laquo; {modalTenantQuery} &raquo;
+                      <div className="p-3 text-xs font-semibold text-gray-600 space-y-2">
+                        <p>Aucun client pour &laquo; {modalTenantQuery} &raquo;.</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowQuickClientForm(true);
+                            setIsModalTenantOpen(false);
+                          }}
+                          className="w-full py-1.5 px-2 text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 text-center cursor-pointer"
+                        >
+                          + Créer &laquo; {modalTenantQuery} &raquo; comme nouveau client
+                        </button>
                       </div>
                     ) : (
                       filteredModalTenants.map((t) => {
@@ -1259,9 +1416,12 @@ const submitStatusChange = async (
                 />
               </div>
 
-              <div className="bg-gray-100 border border-gray-300 rounded-lg p-3 text-sm text-gray-900 font-bold flex justify-between">
+              <div className="bg-gray-100 border border-gray-300 rounded-lg p-3 text-xs sm:text-sm text-gray-900 font-bold flex flex-wrap justify-between gap-2">
                 <span>Durée : {createSummary.nightsCount} nuit(s)</span>
                 <span>Total : {createSummary.totalAmount.toLocaleString('fr-FR')} FCFA</span>
+                <span className="text-amber-800">
+                  Montant dû : {createSummary.remainingAmount.toLocaleString('fr-FR')} FCFA
+                </span>
               </div>
 
               <div className="flex justify-end gap-3 pt-2">

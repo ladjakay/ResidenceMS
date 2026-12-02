@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { fetchAuditLogs, type AuditLogItem } from '../../services/audit.service';
+import { authFetch, getAccessToken, notifySessionExpired } from '@/lib/auth-client';
 
 const ENTITIES = ['ALL', 'Booking', 'Residence', 'Tenant', 'User'] as const;
 
@@ -28,12 +29,7 @@ export default function AuditLogsPage() {
       setError(null);
 
       try {
-        const token =
-          typeof window === 'undefined'
-            ? ''
-            : localStorage.getItem('access_token') ||
-              localStorage.getItem('token') ||
-              '';
+        const token = getAccessToken() || '';
 
         const data = await fetchAuditLogs(apiBaseUrl, token, {
           entity: entity === 'ALL' ? undefined : entity,
@@ -45,6 +41,15 @@ export default function AuditLogsPage() {
           setLogs(data);
         }
       } catch (err) {
+        if (
+          typeof err === 'object' &&
+          err !== null &&
+          'status' in err &&
+          (err as { status?: number }).status === 401
+        ) {
+          notifySessionExpired();
+          return;
+        }
         if (!cancelled) {
           setError(
             err instanceof Error

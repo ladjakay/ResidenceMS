@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { authFetch } from '@/lib/auth-client';
 
 interface Residence {
   id: string;
@@ -16,10 +17,6 @@ interface Residence {
   createdAt?: string;
   _count?: { bookings: number };
 }
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
 
 export default function ResidencesPage() {
   const { user, isLoading } = useAuth();
@@ -74,15 +71,12 @@ export default function ResidencesPage() {
 
     async function loadResidences() {
       try {
-        const token = localStorage.getItem('access_token');
         const params = new URLSearchParams();
         if (search.trim()) params.append('search', search.trim());
         if (statusFilter !== 'all') params.append('status', statusFilter);
         if (onlyAvailable) params.append('available', 'true');
 
-        const res = await fetch(`${API_BASE_URL}/residences?${params.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await authFetch(`/residences?${params.toString()}`);
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -111,7 +105,6 @@ export default function ResidencesPage() {
     };
   }, [user, search, statusFilter, onlyAvailable, refreshTrigger]);
 
-  // Résumé calculé sur les résidences retournées
   const summaryStats = useMemo(() => {
     const totalCount = residences.length;
     const activeCount = residences.filter((r) => r.isActive).length;
@@ -131,7 +124,6 @@ export default function ResidencesPage() {
     };
   }, [residences]);
 
-  // Découpage paginé
   const totalPages = Math.ceil(residences.length / pageSize) || 1;
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedResidences = useMemo(() => {
@@ -159,7 +151,6 @@ export default function ResidencesPage() {
   const handleSaveResidence = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const token = localStorage.getItem('access_token');
       const payload = {
         name: formData.name,
         address: formData.address,
@@ -167,16 +158,15 @@ export default function ResidencesPage() {
         isAvailable: formData.isAvailable,
       };
 
-      const url = editingResidence
-        ? `${API_BASE_URL}/residences/${editingResidence.id}`
-        : `${API_BASE_URL}/residences`;
+      const path = editingResidence
+        ? `/residences/${editingResidence.id}`
+        : '/residences';
       const method = editingResidence ? 'PATCH' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await authFetch(path, {
         method,
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
@@ -206,12 +196,10 @@ export default function ResidencesPage() {
     }
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch(`${API_BASE_URL}/residences/${r.id}/status`, {
+      const res = await authFetch(`/residences/${r.id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ isActive: nextActive }),
       });

@@ -5,6 +5,8 @@ const API_BASE_URL = (
 
 const ACCESS_TOKEN_KEY = 'access_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
+const USER_DATA_KEY = 'user_data';
+export const SESSION_EXPIRED_EVENT = 'residencems:session-expired';
 
 export interface AuthUser {
   id: string;
@@ -49,7 +51,18 @@ export function clearTokens(): void {
   window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   window.localStorage.removeItem('token');
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
-  window.localStorage.removeItem('user_data');
+  window.localStorage.removeItem(USER_DATA_KEY);
+}
+
+export function notifySessionExpired(shouldRedirect = true): void {
+  clearTokens();
+  if (typeof window === 'undefined') return;
+
+  window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+
+  if (shouldRedirect && window.location.pathname !== '/login') {
+    window.location.replace('/login');
+  }
 }
 
 let refreshInFlight: Promise<string | null> | null = null;
@@ -100,13 +113,15 @@ export async function refreshAccessToken(): Promise<string | null> {
 }
 
 /**
- * Wrapper fetch authentifié avec renouvellement automatique unique en cas de 401.
+ * Wrapper fetch authentifié avec renouvellement automatique unique en cas de 401
+ * et déconnexion/redirection propre si la session est expirée.
  */
 export async function authFetch(
   input: string,
   init: RequestInit = {},
   options: { redirectOnAuthFailure?: boolean } = { redirectOnAuthFailure: true },
 ): Promise<Response> {
+  const shouldRedirect = options.redirectOnAuthFailure ?? true;
   const url = input.startsWith('http')
     ? input
     : `${API_BASE_URL}${input.startsWith('/') ? '' : '/'}${input}`;
@@ -128,9 +143,7 @@ export async function authFetch(
 
   const newToken = await refreshAccessToken();
   if (!newToken) {
-    if (options.redirectOnAuthFailure && typeof window !== 'undefined') {
-      window.location.href = '/login';
-    }
+    notifySessionExpired(shouldRedirect);
     return response;
   }
 
@@ -142,13 +155,8 @@ export async function authFetch(
     headers: retryHeaders,
   });
 
-  if (
-    response.status === 401 &&
-    options.redirectOnAuthFailure &&
-    typeof window !== 'undefined'
-  ) {
-    clearTokens();
-    window.location.href = '/login';
+  if (response.status === 401) {
+    notifySessionExpired(shouldRedirect);
   }
 
   return response;

@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { authFetch } from '@/lib/auth-client';
 
 export interface Client {
   id: string;
@@ -14,10 +15,6 @@ export interface Client {
   createdAt: string;
   _count?: { bookings: number };
 }
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
 
 export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
@@ -49,19 +46,13 @@ export default function ClientsPage() {
   const fetchClients = useCallback(async () => {
     try {
       setLoading(true);
-      const token =
-        localStorage.getItem('token') ||
-        localStorage.getItem('access_token') ||
-        localStorage.getItem('accessToken');
-
       const queryParams = new URLSearchParams();
       if (search) queryParams.append('search', search);
       if (statusFilter) queryParams.append('status', statusFilter);
 
-      const response = await fetch(`${API_BASE_URL}/clients?${queryParams.toString()}`, {
+      const response = await authFetch(`/clients?${queryParams.toString()}`, {
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
       });
 
@@ -88,7 +79,6 @@ export default function ClientsPage() {
     return () => clearTimeout(timer);
   }, [fetchClients]);
 
-  // Résumé calculé sur les clients retournés
   const summaryStats = useMemo(() => {
     const totalCount = clients.length;
     const activeCount = clients.filter((c) => c.isActive).length;
@@ -106,7 +96,6 @@ export default function ClientsPage() {
     };
   }, [clients]);
 
-  // Découpage paginé
   const totalPages = Math.ceil(clients.length / pageSize) || 1;
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedClients = useMemo(() => {
@@ -139,15 +128,7 @@ export default function ClientsPage() {
     setFormError(null);
 
     try {
-      const token =
-        localStorage.getItem('token') ||
-        localStorage.getItem('access_token') ||
-        localStorage.getItem('accessToken');
-
-      const url = editingClient
-        ? `${API_BASE_URL}/clients/${editingClient.id}`
-        : `${API_BASE_URL}/clients`;
-
+      const path = editingClient ? `/clients/${editingClient.id}` : '/clients';
       const method = editingClient ? 'PATCH' : 'POST';
 
       const payload = {
@@ -157,17 +138,16 @@ export default function ClientsPage() {
         email: formData.email.trim() ? formData.email.trim() : undefined,
       };
 
-      const response = await fetch(url, {
+      const response = await authFetch(path, {
         method,
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
-        const errData = await response.json();
+        const errData = await response.json().catch(() => ({}));
         throw new Error(errData.message || 'Une erreur est survenue.');
       }
 
@@ -188,16 +168,10 @@ export default function ClientsPage() {
     }
 
     try {
-      const token =
-        localStorage.getItem('token') ||
-        localStorage.getItem('access_token') ||
-        localStorage.getItem('accessToken');
-
-      const response = await fetch(`${API_BASE_URL}/clients/${client.id}/status`, {
+      const response = await authFetch(`/clients/${client.id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ isActive: !client.isActive }),
       });

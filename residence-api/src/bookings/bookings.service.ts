@@ -49,6 +49,7 @@ export class BookingsService {
       checkIn,
       checkOut,
       discountAmount = 0,
+      paidAmount = 0,
       notes,
     } = createBookingDto;
 
@@ -117,8 +118,16 @@ export class BookingsService {
     const diffTime = endDate.getTime() - startDate.getTime();
     const nightsCount = Math.ceil(diffTime / (1000 * 3600 * 24));
     const pricePerNight = Number(residence.pricePerNight);
+    const normalizedDiscount = Math.max(0, Number(discountAmount) || 0);
+    const normalizedPaid = Math.max(0, Number(paidAmount) || 0);
     const rawTotal = pricePerNight * nightsCount;
-    const totalAmount = Math.max(0, rawTotal - discountAmount);
+    const totalAmount = Math.max(0, rawTotal - normalizedDiscount);
+
+    if (normalizedPaid > totalAmount) {
+      throw new BadRequestException(
+        `Le montant payé (${normalizedPaid} FCFA) ne peut pas dépasser le montant total (${totalAmount} FCFA).`,
+      );
+    }
 
     const booking = await this.prisma.booking.create({
       data: {
@@ -127,8 +136,8 @@ export class BookingsService {
         nightsCount,
         pricePerNight,
         totalAmount,
-        discountAmount,
-        paidAmount: 0,
+        discountAmount: normalizedDiscount,
+        paidAmount: normalizedPaid,
         notes,
         status: BookingStatus.PENDING,
         residence: {
@@ -168,9 +177,26 @@ export class BookingsService {
         nightsCount: booking.nightsCount,
         totalAmount: Number(booking.totalAmount),
         discountAmount: Number(booking.discountAmount),
+        paidAmount: Number(booking.paidAmount),
         status: booking.status,
       },
     });
+
+    if (normalizedPaid > 0) {
+      await logPaymentEvent(
+        this.auditService,
+        'PAYMENT_RECORDED',
+        booking.id,
+        {
+          amountPaidNow: normalizedPaid,
+          previousPaidAmount: 0,
+          newPaidAmount: normalizedPaid,
+          totalAmount: Number(booking.totalAmount),
+          status: booking.status,
+        },
+        auditCtx,
+      );
+    }
 
     return {
       message: 'Réservation créée avec succès.',

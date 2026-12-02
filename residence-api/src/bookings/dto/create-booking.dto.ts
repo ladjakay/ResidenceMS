@@ -31,6 +31,11 @@ export class CreateBookingDto {
   discountAmount?: number;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  paidAmount?: number;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }

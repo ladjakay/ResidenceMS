@@ -1,7 +1,9 @@
+// components/bookings/CreateBookingForm.tsx
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { authFetch } from '@/lib/auth-client';
 
 interface Residence {
   id: string;
@@ -18,18 +20,12 @@ interface Tenant {
   isActive?: boolean;
 }
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
-
 export default function CreateBookingForm() {
   const router = useRouter();
 
-  // Données dynamiques depuis l'API
   const [residences, setResidences] = useState<Residence[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
 
-  // États du formulaire
   const [selectedResidenceId, setSelectedResidenceId] = useState<string>('');
   const [residenceQuery, setResidenceQuery] = useState<string>('');
   const [isResidenceOpen, setIsResidenceOpen] = useState<boolean>(false);
@@ -45,13 +41,11 @@ export default function CreateBookingForm() {
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
 
-  // États d'interface
   const [isFetchingData, setIsFetchingData] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Ferme les listes déroulantes lors d'un clic en dehors
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -67,16 +61,12 @@ export default function CreateBookingForm() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Charger la liste des résidences et locataires/clients actifs au chargement
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const token = localStorage.getItem('access_token');
-        const headers = { Authorization: `Bearer ${token}` };
-
         const [residencesRes, tenantsRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/residences`, { headers }),
-          fetch(`${API_BASE_URL}/clients?status=active`, { headers }),
+          authFetch('/residences'),
+          authFetch('/clients?status=active'),
         ]);
 
         if (residencesRes.ok && tenantsRes.ok) {
@@ -114,7 +104,6 @@ export default function CreateBookingForm() {
     fetchData();
   }, []);
 
-  // Résidences filtrées selon la saisie
   const filteredResidences = useMemo(() => {
     const q = residenceQuery.trim().toLowerCase();
     if (!q) return residences;
@@ -124,7 +113,6 @@ export default function CreateBookingForm() {
     });
   }, [residences, residenceQuery]);
 
-  // Clients filtrés selon la saisie (prénom, nom, nom complet, téléphone)
   const filteredTenants = useMemo(() => {
     const q = tenantQuery.trim().toLowerCase();
     if (!q) return tenants;
@@ -140,7 +128,6 @@ export default function CreateBookingForm() {
     });
   }, [tenants, tenantQuery]);
 
-  // Résidence sélectionnée
   const selectedResidence = useMemo(() => {
     return residences.find((r) => r.id === selectedResidenceId) || null;
   }, [residences, selectedResidenceId]);
@@ -192,7 +179,6 @@ export default function CreateBookingForm() {
     setIsTenantOpen(true);
   };
 
-  // Calcul dynamique du nombre de nuitées et des montants
   const { nightsCount, rawTotal, finalTotal } = useMemo(() => {
     if (!checkIn || !checkOut || !selectedResidence) {
       return { nightsCount: 0, rawTotal: 0, finalTotal: 0 };
@@ -236,12 +222,10 @@ export default function CreateBookingForm() {
     setIsSubmitting(true);
 
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`${API_BASE_URL}/bookings`, {
+      const response = await authFetch('/bookings', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           residenceId: selectedResidenceId,
@@ -305,7 +289,6 @@ export default function CreateBookingForm() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Combobox Résidence filtrable */}
           <div ref={residenceBoxRef} className="relative">
             <label
               htmlFor="create-booking-residence"
@@ -390,7 +373,6 @@ export default function CreateBookingForm() {
             )}
           </div>
 
-          {/* Combobox Client filtrable */}
           <div ref={tenantBoxRef} className="relative">
             <label
               htmlFor="create-booking-tenant"

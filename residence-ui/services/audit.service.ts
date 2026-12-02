@@ -22,21 +22,12 @@ export interface AuditLogsQuery {
   limit?: number;
 }
 
-function resolveAuthToken(token?: string): string {
-  if (token) return token;
-  if (typeof window === 'undefined') return '';
-  return (
-    localStorage.getItem('access_token') ||
-    localStorage.getItem('token') ||
-    ''
-  );
-}
-
 export async function fetchAuditLogs(
   apiBaseUrl: string,
-  token?: string,
+  _token?: string,
   params: AuditLogsQuery = {},
 ): Promise<AuditLogItem[]> {
+  void _token;
   const cleanBase = apiBaseUrl.replace(/\/+$/, '');
   const searchParams = new URLSearchParams();
   if (params.entity) searchParams.set('entity', params.entity);
@@ -46,11 +37,9 @@ export async function fetchAuditLogs(
 
   const qs = searchParams.toString();
   const url = `${cleanBase}/audit-logs${qs ? `?${qs}` : ''}`;
-  const authToken = resolveAuthToken(token);
 
   const res = await authFetch(url, {
     headers: {
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       'Content-Type': 'application/json',
     },
     cache: 'no-store',

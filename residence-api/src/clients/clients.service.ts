@@ -1,23 +1,31 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+// src/clients/clients.service.ts
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import type { AuditActorContext } from '../bookings/bookings.service';
 import { CreateClientDto, UpdateClientDto } from './dto/client.dto';
 
 @Injectable()
 export class ClientsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
 
   async findAll(search?: string, status?: string) {
-    const where: any = {};
+    const where: Prisma.TenantWhereInput = {};
 
-    // Filtre par statut (active / desactive)
     if (status === 'active') {
       where.isActive = true;
     } else if (status === 'desactive') {
       where.isActive = false;
     }
 
-    // Filtre par recherche texte (Nom / Prénom / Téléphone / Email)
     if (search && search.trim() !== '') {
       const query = search.trim();
       where.OR = [
@@ -46,27 +54,47 @@ export class ClientsService {
     });
 
     if (!client) {
-      throw new NotFoundException(`Client introuvable.`);
+      throw new NotFoundException('Client introuvable.');
     }
 
     return client;
   }
 
-  async create(dto: CreateClientDto) {
-    // Normalisation de l'email : conversion des chaînes vides "" ou espaces en null
-    const emailFormatted = dto.email && dto.email.trim() !== '' ? dto.email.trim() : null;
-    const phoneFormatted = dto.phone && dto.phone.trim() !== '' ? dto.phone.trim() : dto.phone;
+  async create(dto: CreateClientDto, auditCtx?: AuditActorContext) {
+    const emailFormatted =
+      dto.email && dto.email.trim() !== '' ? dto.email.trim() : null;
+    const phoneFormatted =
+      dto.phone && dto.phone.trim() !== '' ? dto.phone.trim() : dto.phone;
 
     try {
-      return await this.prisma.tenant.create({
+      const createdClient = await this.prisma.tenant.create({
         data: {
           ...dto,
           email: emailFormatted,
           phone: phoneFormatted,
         },
       });
+
+      await this.auditService.log({
+        actorId: auditCtx?.userId ?? null,
+        actorEmail: auditCtx?.email ?? null,
+        actorRole: auditCtx?.role ?? null,
+        action: 'CLIENT_CREATED',
+        entity: 'Client',
+        entityId: createdClient.id,
+        ipAddress: auditCtx?.ipAddress ?? null,
+        userAgent: auditCtx?.userAgent ?? null,
+        details: {
+          firstName: createdClient.firstName,
+          lastName: createdClient.lastName,
+          phone: createdClient.phone,
+          email: createdClient.email,
+          isActive: createdClient.isActive,
+        },
+      });
+
+      return createdClient;
     } catch (error) {
-      // Interception de la contrainte d'unicité Prisma (P2002)
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -76,32 +104,64 @@ export class ClientsService {
           throw new ConflictException('Un client avec cet email existe déjà.');
         }
         if (target.includes('phone')) {
-          throw new ConflictException('Un client avec ce numéro de téléphone existe déjà.');
+          throw new ConflictException(
+            'Un client avec ce numéro de téléphone existe déjà.',
+          );
         }
-        throw new ConflictException('Un client avec ces informations existe déjà.');
+        throw new ConflictException(
+          'Un client avec ces informations existe déjà.',
+        );
       }
       throw error;
     }
   }
 
-  async update(id: string, dto: UpdateClientDto) {
-    await this.findOne(id);
+  async update(id: string, dto: UpdateClientDto, auditCtx?: AuditActorContext) {
+    const existingClient = await this.findOne(id);
 
-    const dataToUpdate: any = { ...dto };
-    
-    // Normalisation si présent dans le DTO
+    const dataToUpdate: Prisma.TenantUpdateInput = { ...dto };
+
     if (dto.email !== undefined) {
-      dataToUpdate.email = dto.email && dto.email.trim() !== '' ? dto.email.trim() : null;
+      dataToUpdate.email =
+        dto.email && dto.email.trim() !== '' ? dto.email.trim() : null;
     }
     if (dto.phone !== undefined) {
-      dataToUpdate.phone = dto.phone && dto.phone.trim() !== '' ? dto.phone.trim() : dto.phone;
+      dataToUpdate.phone =
+        dto.phone && dto.phone.trim() !== '' ? dto.phone.trim() : dto.phone;
     }
 
     try {
-      return await this.prisma.tenant.update({
+      const updatedClient = await this.prisma.tenant.update({
         where: { id },
         data: dataToUpdate,
       });
+
+      await this.auditService.log({
+        actorId: auditCtx?.userId ?? null,
+        actorEmail: auditCtx?.email ?? null,
+        actorRole: auditCtx?.role ?? null,
+        action: 'CLIENT_UPDATED',
+        entity: 'Client',
+        entityId: updatedClient.id,
+        ipAddress: auditCtx?.ipAddress ?? null,
+        userAgent: auditCtx?.userAgent ?? null,
+        details: {
+          before: {
+            firstName: existingClient.firstName,
+            lastName: existingClient.lastName,
+            phone: existingClient.phone,
+            email: existingClient.email,
+          },
+          after: {
+            firstName: updatedClient.firstName,
+            lastName: updatedClient.lastName,
+            phone: updatedClient.phone,
+            email: updatedClient.email,
+          },
+        },
+      });
+
+      return updatedClient;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -109,23 +169,53 @@ export class ClientsService {
       ) {
         const target = (error.meta?.target as string[]) || [];
         if (target.includes('email')) {
-          throw new ConflictException('Un autre client utilise déjà cet email.');
+          throw new ConflictException(
+            'Un autre client utilise déjà cet email.',
+          );
         }
         if (target.includes('phone')) {
-          throw new ConflictException('Un autre client utilise déjà ce numéro de téléphone.');
+          throw new ConflictException(
+            'Un autre client utilise déjà ce numéro de téléphone.',
+          );
         }
-        throw new ConflictException('Conflit d\'unicité sur les informations du client.');
+        throw new ConflictException(
+          "Conflit d'unicité sur les informations du client.",
+        );
       }
       throw error;
     }
   }
 
-  async toggleStatus(id: string, isActive: boolean) {
-    await this.findOne(id);
+  async toggleStatus(
+    id: string,
+    isActive: boolean,
+    auditCtx?: AuditActorContext,
+  ) {
+    const existingClient = await this.findOne(id);
 
-    return this.prisma.tenant.update({
+    const updatedClient = await this.prisma.tenant.update({
       where: { id },
       data: { isActive },
     });
+
+    await this.auditService.log({
+      actorId: auditCtx?.userId ?? null,
+      actorEmail: auditCtx?.email ?? null,
+      actorRole: auditCtx?.role ?? null,
+      action: isActive ? 'CLIENT_ACTIVATED' : 'CLIENT_DEACTIVATED',
+      entity: 'Client',
+      entityId: updatedClient.id,
+      ipAddress: auditCtx?.ipAddress ?? null,
+      userAgent: auditCtx?.userAgent ?? null,
+      details: {
+        firstName: updatedClient.firstName,
+        lastName: updatedClient.lastName,
+        phone: updatedClient.phone,
+        previousIsActive: existingClient.isActive,
+        newIsActive: updatedClient.isActive,
+      },
+    });
+
+    return updatedClient;
   }
 }
